@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>3D Lily Animation</title>
+    <script src="https://telegram.org"></script>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #ffffff;
+        }
+        #flash {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            background: #ffffff;
+            opacity: 0;
+            pointer-events: none;
+            z-index: 10;
+        }
+        #replay {
+            position: fixed;
+            bottom: 35px;
+            left: 50%;
+            transform: translateX(-50%);
+            padding: 12px 24px;
+            background: rgba(255, 255, 255, 0.15);
+            color: #ffffff;
+            border: 1px solid rgba(255, 255, 255, 0.35);
+            border-radius: 25px;
+            font-family: sans-serif;
+            font-size: 15px;
+            cursor: pointer;
+            backdrop-filter: blur(5px);
+            z-index: 20;
+            opacity: 0;
+            transition: opacity 0.5s;
+        }
+    </style>
+</head>
+<body>
+    <div id="flash"></div>
+    <button id="replay" onclick="startAnimation()">Повторить</button>
+
+    <script src="https://cloudflare.com"></script>
+    <script>
+        if (window.Telegram && window.Telegram.WebApp) {
+            window.Telegram.WebApp.ready();
+            window.Telegram.WebApp.expand();
+        }
+
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0xffffff);
+
+        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.set(0, 3, 20);
+        camera.lookAt(0, 0, 0);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        document.body.appendChild(renderer.domElement);
+
+        const chars = "百合花光夢愛心星月風雪桜空海輝美幻影咲舞";
+        const charTextures = [];
+
+        function createCharTexture(char, color) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 64;
+            canvas.height = 64;
+            const ctx = canvas.getContext('2d');
+            ctx.font = '900 46px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.shadowColor = color;
+            ctx.shadowBlur = 10;
+            ctx.fillStyle = '#ffffff';
+            ctx.fillText(char, 32, 32);
+            return new THREE.CanvasTexture(canvas);
+        }
+
+        const palette = ['#ff9ec7', '#ffb7d5', '#ffffff', '#ffd1e6'];
+        for (let i = 0; i < chars.length; i++) {
+            const color = palette[i % palette.length];
+            charTextures.push(createCharTexture(chars[i], color));
+        }
+
+        const particlesData = [];
+        const flowerGroup = new THREE.Group();
+        scene.add(flowerGroup);
+
+        const layers = [
+            { count: 6, radius: 1.0, length: 5.5, width: 1.5, openAngle: 1.15, tiltY: 0.4 },
+            { count: 6, radius: 0.8, length: 5.0, width: 1.3, openAngle: 0.85, tiltY: 0.2 },
+            { count: 6, radius: 0.5, length: 4.2, width: 1.0, openAngle: 0.55, tiltY: 0.0 }
+        ];
+
+        layers.forEach((layer, lIdx) => {
+            for (let p = 0; p < layer.count; p++) {
+                const petalAngle = (p / layer.count) * Math.PI * 2 + (lIdx * 0.52);
+                const rows = 16;
+                const cols = 7;
+
+                for (let r = 0; r < rows; r++) {
+                    const v = r / (rows - 1);
+                    const widthProfile = Math.sin(v * Math.PI) * layer.width * (1 - v * 0.25);
+
+                    for (let c = 0; c < cols; c++) {
+                        const u = (c / (cols - 1)) * 2 - 1;
+                        if (Math.abs(u) > 0.85 && (v < 0.15 || v > 0.85)) continue;
+
+                        const tex = charTextures[Math.floor(Math.random() * charTextures.length)];
+                        const mat = new THREE.SpriteMaterial({
+                            map: tex,
+                            transparent: true,
+                            opacity: 0,
+                            blending: THREE.AdditiveBlending
+                        });
+                        const sprite = new THREE.Sprite(mat);
+                        const scale = 0.38 + (1 - Math.abs(u)) * 0.15;
+                        sprite.scale.set(scale, scale, 1);
+
+                        const closedRadius = 0.25 + Math.sin(v * Math.PI) * 0.65;
+                        const closedLocalX = u * widthProfile * 0.35;
+                        const closedLocalY = v * layer.length * 0.95 - 1.5;
+                        const closedLocalZ = closedRadius;
+
+                        const closedPos = new THREE.Vector3(closedLocalX, closedLocalY, closedLocalZ);
+                        closedPos.applyAxisAngle(new THREE.Vector3(0, 1, 0), petalAngle);
+
+                        const bend = Math.pow(v, 1.6) * layer.openAngle;
+                        const openLocalX = u * widthProfile;
+                        const openLocalY = Math.cos(bend) * v * layer.length - 1.5 + layer.tiltY;
+                        const openLocalZ = Math.sin(bend) * v * layer.length + layer.radius * 0.4 + Math.cos(u * 1.2) * 0.2;
+
+                        const openPos = new THREE.Vector3(openLocalX, openLocalY, openLocalZ);
+                        openPos.applyAxisAngle(new THREE.Vector3(0, 1, 0), petalAngle);
+
+                        const startPos = new THREE.Vector3(
+                            (Math.random() - 0.5) * 45,
+                            (Math.random() - 0.5) * 45,
+                            (Math.random() - 0.5) * 30
+                        );
+
+                        sprite.position.copy(startPos);
+                        flowerGroup.add(sprite);
+
+                        particlesData.push({
+                            sprite,
+                            startPos,
+                            closedPos,
+                            openPos,
+                            delay: Math.random() * 0.25
+                        });
+                    }
+                }
+            }
+        });
+
+        let startTime = 0;
+        let flashed = false;
+        const flashEl = document.getElementById('flash');
+        const replayBtn = document.getElementById('replay');
+
+        function startAnimation() {
+            startTime = performance.now();
+            flashed = false;
+            flashEl.style.opacity = 0;
+            replayBtn.style.opacity = 0;
+            scene.background.setHex(0xffffff);
+            particlesData.forEach(p => {
+                p.sprite.position.copy(p.startPos);
+                p.sprite.material.opacity = 0;
+            });
+        }
+
+        function easeInOutCubic(t) {
+            return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+        }
+
+        function easeOutExpo(t) {
+            return t === 1 ? 1 : 1 - Math.pow(2, -10 * t);
+        }
+
+        function animate(now) {
+            requestAnimationFrame(animate);
+            if (!startTime) startTime = now;
+            const elapsed = (now - startTime) / 1000;
+
+            if (elapsed < 1.5) {
+                const t = elapsed / 1.5;
+                const val = 1 - easeInOutCubic(t);
+                scene.background.setRGB(val, val, val);
+            } else {
+                scene.background.setHex(0x050308);
+            }
+
+            if (elapsed >= 1.2 && elapsed < 4.5) {
+                particlesData.forEach(p => {
+                    const localT = Math.max(0, Math.min(1, (elapsed - 1.2 - p.delay) / 2.7));
+                    const ease = easeInOutCubic(localT);
+                    p.sprite.position.lerpVectors(p.startPos, p.closedPos, ease);
+                    p.sprite.material.opacity = Math.min(0.95, localT * 1.5);
+                });
+            }
+
+            if (elapsed >= 4.5) {
+                if (!flashed) {
+                    flashed = true;
+                    flashEl.style.transition = 'none';
+                    flashEl.style.opacity = 1;
+                    setTimeout(() => {
+                        flashEl.style.transition = 'opacity 1.2s ease-out';
+                        flashEl.style.opacity = 0;
+                    }, 60);
+                }
+
+                const openT = Math.min(1, (elapsed - 4.5) / 2.2);
+                const ease = easeOutExpo(openT);
+
+                particlesData.forEach(p => {
+                    p.sprite.position.lerpVectors(p.closedPos, p.openPos, ease);
+                    p.sprite.material.opacity = 0.95;
+                });
+
+                if (elapsed > 6.5) {
+                    replayBtn.style.opacity = 1;
+                }
+            }
+
+            flowerGroup.rotation.y = elapsed * 0.25;
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        startAnimation();
+        requestAnimationFrame(animate);
+    </script>
+</body>
+</html>
